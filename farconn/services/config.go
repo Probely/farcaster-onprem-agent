@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
@@ -21,6 +22,9 @@ import (
 
 const (
 	timeout = time.Second * 30
+	// The product name farcasterd also sends, so the API can read the
+	// agent's version the same way in kernel and userspace mode
+	agentName = "Probely Farcaster"
 )
 
 var defaultAPIURLs = []string{
@@ -69,6 +73,17 @@ func APIURLs() []string {
 	return defaultAPIURLs
 }
 
+// userAgent identifies the agent like farcasterd does. The container image
+// sets FARCASTER_VERSION; without it, as when farconn runs on its own, the
+// version is "dev".
+func userAgent() string {
+	version := os.Getenv("FARCASTER_VERSION")
+	if version == "" {
+		version = "dev"
+	}
+	return fmt.Sprintf("%s/%s (%s %s)", agentName, version, runtime.GOOS, runtime.GOARCH)
+}
+
 // Fetch the encrypted configuration for the agent
 func FetchConfig(token, apiURL string) ([]byte, error) {
 	var data []byte
@@ -85,12 +100,14 @@ func FetchConfig(token, apiURL string) ([]byte, error) {
 	// Fetch the configuration
 
 	url := fmt.Sprintf("%s/scanning-agents/%s/config-files/", apiURL, pubToken)
-	if _, err = http.NewRequest("GET", url, nil); err != nil {
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", userAgent())
 
 	var resp *http.Response
-	if resp, err = configClient.Get(url); err != nil {
+	if resp, err = configClient.Do(req); err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
